@@ -73,7 +73,8 @@ def explore(cap, calls, maxima):
             "id": "00000000-0000-4000-8000-000000000001",
             "target": {"hostname": "app.example.com"},
             "authorization": {"acceptedAt": "2026-11-25T00:00:00+00:00",
-                              "contactEmail": "security@example.com", "agreementVersion": AGREEMENT_VERSION},
+                              "contactEmail": "security@example.com", "agreementVersion": AGREEMENT_VERSION,
+                              "ownerUserId": "user_synthetic_owner"},
         })
         store.create(request)
         engagement = request.id

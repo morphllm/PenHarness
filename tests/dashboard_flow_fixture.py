@@ -7,7 +7,7 @@ import tempfile
 import threading
 
 from engagement.api import make_handler
-from engagement.auth import AuthenticationError
+from engagement.auth import AuthenticationError, require_owner_binding
 from engagement.models import EngagementError
 from engagement.store import EngagementStore
 
@@ -23,6 +23,7 @@ class ReportFixture:
         self.store = store
 
     def launch(self, request):
+        require_owner_binding(request)
         if request.hostname != "app.example.com":
             raise EngagementError("unexpected fixture hostname")
         if request.inference_api_key is None:

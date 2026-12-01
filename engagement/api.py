@@ -19,7 +19,7 @@ import threading
 import time
 import traceback
 
-from .auth import AuthenticationError, VercelOidcVerifier
+from .auth import AuthenticationError, VercelOidcVerifier, require_owner_binding
 from .broker import ModelBroker
 from .control import EngagementControl
 from .models import ACTIVE_STATUSES, EngagementError, EngagementRequest, engagement_id, public_status
@@ -278,6 +278,9 @@ class EngagementProcesses:
         )
 
     def launch(self, request: EngagementRequest) -> dict:
+        # Validate the typed, immutable owner binding before admission or side
+        # effects. Landing's separately verified OIDC workload remains the authority.
+        require_owner_binding(request)
         # Capacity admission and reservation are serialized globally, not just
         # per ID. Per-ID locks retain idempotent same-request behavior.
         reconcile = False

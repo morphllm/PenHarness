@@ -6,11 +6,29 @@ from functools import lru_cache
 import os
 from urllib.parse import urlparse
 
-from .models import EngagementError
+from .models import EngagementError, EngagementRequest, clerk_user_id
 
 
 class AuthenticationError(EngagementError):
     pass
+
+
+class OwnerBindingError(EngagementError):
+    pass
+
+
+def require_owner_binding(request: EngagementRequest) -> str:
+    """Validate the immutable customer identity binding, never a user allowlist.
+
+    Landing's separately verified OIDC workload is the dispatch authority. The
+    opaque owner ID is non-secret audit metadata, not an authorization token.
+    """
+    if not isinstance(request, EngagementRequest):
+        raise OwnerBindingError("engagement owner payload is malformed")
+    try:
+        return clerk_user_id(request.owner_user_id)
+    except EngagementError as exc:
+        raise OwnerBindingError(str(exc)) from exc
 
 
 def expected_subject(team_slug: str, project_name: str, environment: str) -> str:

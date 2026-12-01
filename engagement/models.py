@@ -54,6 +54,7 @@ def public_activity(value):
 
 
 _EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+_CLERK_USER_ID = re.compile(r"user_[A-Za-z0-9_-]+")
 # A Morph API key as Landing mints it: `sk-` + nanoid(48) (URL-safe alphabet), 51 characters.
 _INFERENCE_API_KEY = re.compile(r"sk-[A-Za-z0-9_-]{48}")
 
@@ -83,6 +84,14 @@ def inference_api_key(value: object) -> str:
     return value
 
 
+def clerk_user_id(value: object, name: str = "authorization.ownerUserId") -> str:
+    """One exact Clerk user identifier; never a list, wildcard, org, or role."""
+    if (not isinstance(value, str) or value != value.strip() or len(value) > 255
+            or not _CLERK_USER_ID.fullmatch(value)):
+        raise EngagementError(f"{name} must be exactly one Clerk user ID")
+    return value
+
+
 @dataclass(frozen=True)
 class EngagementRequest:
     id: str
@@ -90,10 +99,8 @@ class EngagementRequest:
     accepted_at: str
     contact_email: str
     agreement_version: str
-    # The engagement id the customer's DNS record names (`morph-hack-me=<it>`), when it is not
-    # this id: a customer restart of a failed paid run is a new engagement (its own record,
-    # budget and key) proving control with the paid engagement's record. Part of the request.
-    verification_id: str | None = None
+    # Non-secret identity metadata binding this assessment to Landing's authenticated account.
+    owner_user_id: str
     # The run's own Morph API key, minted by Landing per paid engagement. It is a credential,
     # not part of the request's identity: never in repr, equality, as_dict() or record.json.
     # The store keeps it in its own 0600 file, and a retried POST may rotate it.
@@ -101,12 +108,13 @@ class EngagementRequest:
 
     @classmethod
     def from_dict(cls, value: object) -> "EngagementRequest":
-        if not isinstance(value, dict) or set(value) not in (
-            {"id", "target", "authorization"},
-            {"id", "target", "authorization", "inference"},
-        ):
+        required = {"id", "target", "authorization"}
+        optional = {"inference", "owner_user_id"}
+        if (not isinstance(value, dict) or not required <= set(value)
+                or set(value) - required - optional):
             raise EngagementError(
-                "body must contain exactly id, target, and authorization, and optionally inference"
+                "body must contain id, target, and authorization, with only inference and the "
+                "durable owner_user_id as optional fields"
             )
         api_key = None
         if "inference" in value:
@@ -116,26 +124,25 @@ class EngagementRequest:
             api_key = inference_api_key(inference["apiKey"])
         target = value["target"]
         authorization = value["authorization"]
-        if not isinstance(target, dict) or set(target) not in ({"hostname"}, {"hostname", "verificationId"}):
-            raise EngagementError("target must contain exactly hostname, and optionally verificationId")
+        if not isinstance(target, dict) or set(target) != {"hostname"}:
+            raise EngagementError("target must contain exactly hostname")
         if not isinstance(authorization, dict) or set(authorization) != {
             "acceptedAt",
             "contactEmail",
             "agreementVersion",
+            "ownerUserId",
         }:
             raise EngagementError(
-                "authorization must contain exactly acceptedAt, contactEmail, and agreementVersion"
+                "authorization must contain exactly acceptedAt, contactEmail, agreementVersion, "
+                "and ownerUserId"
             )
 
         request_id = engagement_id(value["id"])
-        verification_id = None
-        if "verificationId" in target:
-            try:
-                verification_id = engagement_id(target["verificationId"])
-            except EngagementError as exc:
-                raise EngagementError("target.verificationId must be a UUID") from exc
-            if verification_id == request_id:
-                raise EngagementError("target.verificationId is sent only when it differs from id")
+        owner_user_id = clerk_user_id(authorization["ownerUserId"])
+        if "owner_user_id" in value:
+            durable_owner = clerk_user_id(value["owner_user_id"], "owner_user_id")
+            if durable_owner != owner_user_id:
+                raise EngagementError("owner_user_id must match authorization.ownerUserId")
         hostname = _required_string(target["hostname"], "target.hostname", 253)
         accepted_at = _required_string(authorization["acceptedAt"], "authorization.acceptedAt", 40)
         try:
@@ -158,23 +165,22 @@ class EngagementRequest:
             accepted_at=accepted_at,
             contact_email=contact_email,
             agreement_version=agreement_version,
-            verification_id=verification_id,
+            owner_user_id=owner_user_id,
             inference_api_key=api_key,
         )
 
     def as_dict(self) -> dict:
         """The durable request, compared on a retried POST. Never includes the inference key."""
-        target = {"hostname": self.hostname}
-        if self.verification_id is not None:
-            target["verificationId"] = self.verification_id
         return {
             "id": self.id,
-            "target": target,
+            "target": {"hostname": self.hostname},
             "authorization": {
                 "acceptedAt": self.accepted_at,
                 "contactEmail": self.contact_email,
                 "agreementVersion": self.agreement_version,
+                "ownerUserId": self.owner_user_id,
             },
+            "owner_user_id": self.owner_user_id,
         }
 
 

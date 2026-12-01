@@ -333,10 +333,8 @@ class KeyTeardownTests(unittest.TestCase):
             "MORPH_API_KEY": "sk-" + "S" * 48,
         }
         with patch.dict(os.environ, env, clear=True), \
-             patch("engagement.worker.verify_ownership") as verify, \
              patch.object(worker, "_teardown", return_value=None):
             worker.run()
-        verify.assert_not_called()
         record = self.store.get(request.id)
         self.assertEqual(record["status"], "failed")
         self.assertIn("no inference credential", record["detail"])
