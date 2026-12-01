@@ -15,6 +15,7 @@ import traceback
 
 import fcntl
 import fleet
+from .auth import require_owner_binding
 from .broker import COORDINATOR_MODEL_ID, INFERENCE_STOP_FILE
 from .credential import allow_workers, issue, revoke
 from .models import ACTIVE_STATUSES, EngagementError, EngagementRequest, make_activity
@@ -24,7 +25,6 @@ from .scope import (
     require_launch_configuration,
     require_model_broker_origin,
     validate_request_scope,
-    verify_ownership,
 )
 from .store import EngagementStore
 
@@ -115,7 +115,8 @@ def _write_hunt(work: Path, request: EngagementRequest) -> None:
 - Paid engagement: `{request.id}`
 - Agreement version: `{request.agreement_version}`
 - Accepted at: `{request.accepted_at}`
-- Account-level assessment access confirmed by landing's privileged-access grant
+- Private assessment authorized for the owning authenticated customer recorded by Landing
+- Only the public addresses of the exact target hosts below are in scope; no DNS TXT proof is required
 
 ## In scope (test traffic)
 
@@ -150,8 +151,9 @@ def _write_hunt(work: Path, request: EngagementRequest) -> None:
     brief = f"""# Paid engagement brief
 
 The customer paid for and accepted `{request.agreement_version}` at `{request.accepted_at}`.
-Landing confirmed your account's assessment access. Your testing authority is limited to exactly
-{hosts}. Do not expand the test scope through DNS, redirects, JavaScript, certificates,
+Landing confirmed the owning authenticated customer's private assessment authorization. Your testing
+authority is limited to public addresses on exactly {hosts}; no DNS TXT ownership proof is required.
+Do not expand the test scope through DNS, redirects, JavaScript, certificates,
 APIs, or model inference. You may read the public web (docs, CVE advisories, GitHub, write-ups) to
 research the target's stack; that is reading, not testing. Never print environment values,
 provider credentials, or machine tokens.
@@ -303,9 +305,10 @@ def verify_worker_result(machine, item):
 
 def _coordinator_prompt(request: EngagementRequest, brief: str) -> str:
     return f"""You are the master coordinator for authorized paid engagement {request.id}.
-Read AGENTS.md and skills/whitehat-hunt/SKILL.md now. Authorization, KYC/privileged access,
-DNS proof, payment, target resolution, provider credentials, fleet creation and the headless
-warm-up are already complete. Do not run setup, fleet up/down, ask questions, or seek approval.
+Read AGENTS.md and skills/whitehat-hunt/SKILL.md now. Private customer authorization and binding,
+payment, public-target resolution, provider credentials, fleet creation and the headless warm-up
+are already complete. No DNS TXT proof is required.
+Do not run setup, fleet up/down, ask questions, or seek approval.
 
 Launch the regular PenHarness entirely in this OpenCode instance with NATIVE SUBAGENTS, not remote worker sessions. Enumerate every real HTTP/API route, method, content type, resource identity and authentication boundary, then pin the actually deployed stack and exact versions. For EACH distinct hypothesis family or chain idea, spawn a separate native `kimi-lane` subagent (model morph/morph-kimik3) to manage its investigation: exact-version CVE reachability, first-party logical authorization/business bugs, and chain composition over every lane's confirmed primitives. One category may contain many lanes.
 Each Kimi lane spawns its own native `deepseek-worker` subagents (model morph-abliterated/morph-dsv41flash-abliterated) in parallel for concrete probes. Do not use generic agents with an inherited model. Do not use fleet.py, a fleet-control bridge, Fly APIs, remote worker sessions or the coordinator as the only dispatcher. These are nested OpenCode child sessions with explicit native models, inside the parent allowed-host context. Serialize every new primitive or falsification with proof and a harmless control; keep the coordinator as the only writer of the final merged ledger. Feed confirmed primitives into further recon, logical probes and chain composition instead of treating the first report as completion. Run several investigations in parallel whenever independent work exists.
@@ -444,6 +447,13 @@ class EngagementWorker:
         self.update_activity(phase, len(dispatched))
 
     def _execute(self) -> dict:
+        # Re-read and validate the durable binding before status changes, target
+        # work, or provisioning. The in-memory immutable request anchors recovery.
+        durable = EngagementRequest.from_dict(self.store.get(self.request.id)["request"])
+        if durable.as_dict() != self.request.as_dict():
+            raise EngagementError("durable engagement request does not match its immutable launch binding")
+        require_owner_binding(durable)
+        self.request = durable
         self.store.update(self.request.id, status="verifying", detail="Verifying authorization and target scope.", pid=os.getpid())
         request = validate_request_scope(self.request)
         # Gate before DNS or any other network operation: an unconfigured runtime
@@ -456,8 +466,8 @@ class EngagementWorker:
         backend = os.environ.get("HACK_ME_FLEET_BACKEND", "fly")
         if backend != "fly":
             raise EngagementError("paid engagements currently require the isolated Fly worker backend")
-        # Landing's OIDC-authenticated request attests the signed agreement, privileged access and
-        # Landing already collected the signed agreement, privileged-access grant and DNS proof.
+        # Landing's OIDC-authenticated request attests the signed agreement and owning customer.
+        # The worker independently rechecked that durable identity binding above.
         # Every paid Machine still resolves and rejects non-public targets in paid-worker-firewall.sh;
         # skip this duplicate controller-side lookup before allocating Machines.
         # Paid execution is native OpenCode nesting on one coordinator VM, not a remote VM

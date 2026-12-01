@@ -1,4 +1,5 @@
 import argparse
+from dataclasses import replace
 import importlib.util
 import fleet
 import json
@@ -159,6 +160,61 @@ class WorkerTests(unittest.TestCase):
             self.assertFalse(worker.password_path.exists())
             self.assertFalse(worker.work.exists())
 
+    def test_controller_refuses_malformed_owner_before_admission_record_key_or_process(self):
+        body = request_dict(inference_key=RUN_KEY)
+        request = replace(EngagementRequest.from_dict(body), owner_user_id="org_not_a_customer_user")
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {
+            "HACK_ME_MAX_ACTIVE": "0",
+        }, clear=True):
+            store = EngagementStore(root)
+            manager = EngagementProcesses(store)
+            with patch.object(store, "admission", side_effect=AssertionError("admission reached")), \
+                 patch.object(manager, "_spawn") as spawn:
+                with self.assertRaises(EngagementError):
+                    manager.launch(request)
+            spawn.assert_not_called()
+            self.assertFalse(store._dir(request.id).exists())
+            self.assertEqual(list(Path(root).iterdir()), [])
+
+    def test_distinct_valid_customers_launch_without_user_specific_configuration(self):
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {}, clear=True):
+            store = EngagementStore(root)
+            manager = EngagementProcesses(store)
+            requests = [
+                EngagementRequest.from_dict(request_dict(owner_user_id=f"user_synthetic_customer_{number}"))
+                for number in (1, 2)
+            ]
+            with patch.object(manager, "_spawn") as spawn:
+                for request in requests:
+                    self.assertEqual(manager.launch(request)["status"], "queued")
+            self.assertEqual(spawn.call_count, 2)
+            self.assertEqual(
+                {record["request"]["owner_user_id"] for record in store.active()},
+                {request.owner_user_id for request in requests},
+            )
+
+    def test_worker_rerefuses_a_tampered_durable_owner_before_target_or_provisioning(self):
+        with tempfile.TemporaryDirectory() as root:
+            worker = self._worker(root)
+            path = worker.store._dir(worker.request.id) / "record.json"
+            record = json.loads(path.read_text())
+            record["request"]["authorization"]["ownerUserId"] = "user_tampered_synthetic_owner"
+            record["request"]["owner_user_id"] = "user_tampered_synthetic_owner"
+            path.write_text(json.dumps(record))
+            with patch.dict(os.environ, {}, clear=True), \
+                 patch("engagement.worker.validate_request_scope",
+                       side_effect=AssertionError("target validation reached")) as scope, \
+                 patch.object(fleet, "cmd_up") as up:
+                worker.run()
+            scope.assert_not_called()
+            up.assert_not_called()
+            result = worker.store.get(worker.request.id)
+            self.assertEqual(result["status"], "failed")
+            self.assertIn("immutable launch binding", result["detail"])
+            self.assertNotIn("user_tampered_synthetic_owner", result["detail"])
+            self.assertFalse(worker.work.exists())
+            self.assertFalse(worker.password_path.exists())
+
     def test_final_activity_keeps_native_tasks_planned(self):
         with tempfile.TemporaryDirectory() as root:
             worker = self._worker(root)
@@ -183,11 +239,9 @@ class WorkerTests(unittest.TestCase):
                 "MORPH_API_KEY": "synthetic-test-value",
             }
             with patch.dict(os.environ, env, clear=True), \
-                 patch("engagement.worker.verify_ownership", side_effect=AssertionError("DNS was re-requested")) as verify, \
                  patch("engagement.worker.public_addresses", return_value={"93.184.216.34"}) as resolve, \
                  patch.object(fleet, "cmd_up", side_effect=EngagementError("stop before machines")) as up:
                 worker.run()
-            verify.assert_not_called()
             resolve.assert_not_called()
             up.assert_not_called()
             self.assertTrue(worker.work.exists())
@@ -221,7 +275,6 @@ class WorkerTests(unittest.TestCase):
                 raise EngagementError("stop after credential setup")
 
             with patch.dict(os.environ, env, clear=True), \
-                 patch("engagement.worker.verify_ownership"), \
                  patch("engagement.worker.public_addresses", return_value={"93.184.216.34"}), \
                  patch.object(fleet, "cmd_up", side_effect=provision) as up, \
                  patch.object(worker, "_teardown", return_value=None):

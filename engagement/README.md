@@ -1,13 +1,15 @@
 # Paid dashboard engagements
 
 This package is the authenticated control plane behind the Morph dashboard's **Hack me** flow.
-Landing creates an engagement only after its existing privileged-access check and successful Stripe payment. A
-separate process runs each engagement through the canonical `fleet.py` lifecycle, so working
-directories, fleet state, provider configuration, and OpenCode passwords are never shared between
-customers.
+Landing creates an engagement only after validating the authenticated customer's authorization and
+Stripe owner metadata. PenHarness durably binds that owning customer's opaque Clerk `user_*` ID to the
+immutable request for consistency and audit; the ID is neither a secret nor sufficient authorization.
+DNS TXT ownership proof is neither accepted nor required. A separate process runs each engagement
+through the canonical `fleet.py` lifecycle, so working directories, fleet state, provider configuration,
+and OpenCode passwords are never shared between customers.
 
 ```text
-Stripe-paid + accepted authorization + privileged-account access
+Stripe-paid + accepted authorization + owning authenticated customer
   → Vercel OIDC-authenticated POST /v1/engagements
   → isolated engagement.worker subprocess
   → scope recheck + egress preflight
@@ -27,7 +29,14 @@ Stripe-paid + accepted authorization + privileged-account access
 - `GET /health`: unauthenticated load-balancer health check with no service details.
 
 Every v1 call requires a Vercel OIDC bearer token pinned to the configured team issuer, custom
-audience, project name, and `production` subject. No dashboard/shared service token exists.
+audience, project name, and `production` subject. No dashboard/shared service token exists. This
+workload check is the dispatch boundary proving that Landing, which validated the actual authenticated
+customer and engagement-row creator, sent the request. `authorization.ownerUserId` is required and is
+persisted with matching `owner_user_id` durable metadata; inner/top-level disagreements, missing or
+malformed IDs, legacy fields, and same-ID request changes are rejected. Any valid authenticated
+customer ID is supported—there is no configured user allowlist, email or organization fallback, or
+standalone owner-ID authorization. Worker recovery revalidates the immutable binding before any
+remote operation, without copying an environment allowlist into assessment Machines.
 
 ## Configuration
 
@@ -64,9 +73,10 @@ python3 -m venv .venv
 .venv/bin/python -m unittest discover -v
 ```
 
-The suite contacts no target and creates no fleet. It covers hostname/TXT/address policy, exact workload
-identity configuration, strict payloads, idempotency, report redaction, launch gating, proxy propagation,
-forced teardown, and the real local HTTP-to-isolated-subprocess path with launch disabled.
+The suite contacts no target and creates no fleet. It covers hostname/public-address policy, exact
+workload and owner identity configuration, strict durable payloads, idempotency, report redaction,
+launch gating, proxy propagation, forced teardown, and the real local HTTP-to-isolated-subprocess path
+with launch disabled.
 
 
 ## Live activity

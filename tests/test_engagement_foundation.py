@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime, timezone
 import ipaddress
 import json
@@ -7,7 +8,13 @@ import unittest
 from unittest.mock import patch
 import uuid
 
-from engagement.auth import AuthenticationError, VercelOidcVerifier, expected_subject
+from engagement.auth import (
+    AuthenticationError,
+    OwnerBindingError,
+    VercelOidcVerifier,
+    expected_subject,
+    require_owner_binding,
+)
 from engagement.models import AGREEMENT_VERSION, EngagementRequest, EngagementError, make_activity, public_status
 from engagement.scope import (
     canonical_hostname,
@@ -15,16 +22,17 @@ from engagement.scope import (
     require_launch_configuration,
     require_model_broker_origin,
     validate_request_scope,
-    verify_ownership,
 )
 from engagement.store import EngagementStore, StoreConflict
 
 
-# A synthetic run key in Landing's shape (`sk-` + nanoid(48)); never a real credential.
+# Synthetic account metadata and a run key in Landing's shape; neither is a real credential.
+OWNER_USER_ID = "user_synthetic_owner"
 RUN_KEY = "sk-" + "SyntheticRunKeyForTestsOnly_0123456789abcdefghijk"[:48]
 
 
-def request_dict(request_id=None, hostname="app.example.com", inference_key=None):
+def request_dict(request_id=None, hostname="app.example.com", inference_key=None,
+                 owner_user_id=OWNER_USER_ID):
     request_id = request_id or str(uuid.uuid4())
     body = {
         "id": request_id,
@@ -33,6 +41,7 @@ def request_dict(request_id=None, hostname="app.example.com", inference_key=None
             "acceptedAt": datetime.now(timezone.utc).isoformat(),
             "contactEmail": "security@example.com",
             "agreementVersion": AGREEMENT_VERSION,
+            "ownerUserId": owner_user_id,
         },
     }
     if inference_key is not None:
@@ -40,15 +49,13 @@ def request_dict(request_id=None, hostname="app.example.com", inference_key=None
     return body
 
 
-class Answer:
-    def __init__(self, value):
-        self.strings = [value.encode()]
-
-
 class ModelTests(unittest.TestCase):
     def test_round_trip_and_public_projection(self):
         request = EngagementRequest.from_dict(request_dict())
-        self.assertEqual(EngagementRequest.from_dict(request.as_dict()), request)
+        durable = request.as_dict()
+        self.assertEqual(durable["owner_user_id"], OWNER_USER_ID)
+        self.assertEqual(durable["authorization"]["ownerUserId"], OWNER_USER_ID)
+        self.assertEqual(EngagementRequest.from_dict(durable), request)
         with tempfile.TemporaryDirectory() as root:
             store = EngagementStore(root)
             accepted = store.create(request)
@@ -68,25 +75,38 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(EngagementError):
             EngagementRequest.from_dict(body)
 
-    def test_a_restart_names_the_paid_engagement_its_dns_record_proves(self):
-        paid = str(uuid.uuid4())
-        body = request_dict()
-        body["target"]["verificationId"] = paid
-        restart = EngagementRequest.from_dict(body)
-        self.assertEqual(restart.verification_id, paid)
-        self.assertEqual(restart.as_dict()["target"], {"hostname": "app.example.com", "verificationId": paid})
-        self.assertEqual(EngagementRequest.from_dict(restart.as_dict()), restart)
-        # A paid run's request is unchanged: no verificationId in its durable form.
-        self.assertEqual(EngagementRequest.from_dict(request_dict()).as_dict()["target"], {"hostname": "app.example.com"})
-        for invalid in ("not-a-uuid", body["id"], 7, None):
-            bad = request_dict(body["id"])
-            bad["target"]["verificationId"] = invalid
-            with self.subTest(invalid=invalid), self.assertRaises(EngagementError):
+    def test_strict_target_and_durable_owner_reject_legacy_or_conflicting_fields(self):
+        self.assertEqual(EngagementRequest.from_dict(request_dict()).as_dict()["target"],
+                         {"hostname": "app.example.com"})
+        for value in (str(uuid.uuid4()), "not-a-uuid", 7, None):
+            bad = request_dict()
+            bad["target"]["verificationId"] = value
+            with self.subTest(value=value), self.assertRaises(EngagementError):
                 EngagementRequest.from_dict(bad)
-        extra = request_dict()
-        extra["target"]["port"] = 443
+        for field, value in (("port", 443), ("verification_id", str(uuid.uuid4()))):
+            extra = request_dict()
+            extra["target"][field] = value
+            with self.subTest(field=field), self.assertRaises(EngagementError):
+                EngagementRequest.from_dict(extra)
+        durable = request_dict()
+        durable["owner_user_id"] = "user_another_synthetic_owner"
         with self.assertRaises(EngagementError):
-            EngagementRequest.from_dict(extra)
+            EngagementRequest.from_dict(durable)
+        durable["legacyOwner"] = durable.pop("owner_user_id")
+        with self.assertRaises(EngagementError):
+            EngagementRequest.from_dict(durable)
+
+    def test_authorization_requires_exact_complete_payload_shapes(self):
+        for field in ("acceptedAt", "contactEmail", "agreementVersion", "ownerUserId"):
+            body = request_dict()
+            body["authorization"].pop(field)
+            with self.subTest(missing=field), self.assertRaises(EngagementError):
+                EngagementRequest.from_dict(body)
+        for invalid in (None, "", "  ", "*", ["user_one"], "org_synthetic", "admin",
+                        "user_one,user_two", " user_synthetic_owner"):
+            body = request_dict(owner_user_id=invalid)
+            with self.subTest(owner=repr(invalid)), self.assertRaises(EngagementError):
+                EngagementRequest.from_dict(body)
 
 
 class ScopeTests(unittest.TestCase):
@@ -101,26 +121,6 @@ class ScopeTests(unittest.TestCase):
         ):
             with self.subTest(target=target), self.assertRaises(EngagementError):
                 canonical_hostname(target)
-
-    def test_launch_requires_exact_hostname_and_engagement_txt(self):
-        request = EngagementRequest.from_dict(request_dict())
-        def resolve(name, kind, **options):
-            self.assertEqual((name, kind), (f"_morph-hack-me.{request.hostname}.", "TXT"))
-            return [Answer("morph-hack-me=" + request.id)]
-        verify_ownership(request, resolve)
-        for answers in ([], [Answer("morph-hack-me=another-engagement")]):
-            with self.assertRaises(EngagementError):
-                verify_ownership(request, lambda *args, **kwargs: answers)
-
-    def test_a_restart_proves_control_with_the_paid_engagements_record(self):
-        paid = str(uuid.uuid4())
-        body = request_dict()
-        body["target"]["verificationId"] = paid
-        restart = EngagementRequest.from_dict(body)
-        verify_ownership(restart, lambda *args, **kwargs: [Answer("morph-hack-me=" + paid)])
-        # The restart's own id is not what the customer published.
-        with self.assertRaises(EngagementError):
-            verify_ownership(restart, lambda *args, **kwargs: [Answer("morph-hack-me=" + restart.id)])
 
     def test_all_resolved_addresses_must_be_public(self):
         self.assertEqual(public_addresses("example.com", resolver=lambda *a, **k: [(2, 1, 6, "", ("93.184.216.34", 443))]), {"93.184.216.34"})
@@ -195,26 +195,25 @@ class StoreTests(unittest.TestCase):
             record = store.get(request.id)
             self.assertFalse("request" in public_status(record))
 
-    def test_a_restart_is_a_fresh_engagement_beside_the_final_failed_one(self):
-        paid = EngagementRequest.from_dict(request_dict(inference_key=RUN_KEY))
-        body = request_dict(inference_key="sk-" + "R" * 48)
-        body["target"]["verificationId"] = paid.id
-        restart = EngagementRequest.from_dict(body)
+    def test_owner_is_durable_recoverable_and_part_of_idempotency(self):
+        original = EngagementRequest.from_dict(request_dict(inference_key=RUN_KEY))
+        changed = EngagementRequest.from_dict(request_dict(
+            original.id, inference_key="sk-" + "R" * 48,
+            owner_user_id="user_another_synthetic_owner",
+        ))
         with tempfile.TemporaryDirectory() as root:
             store = EngagementStore(root)
-            store.create(paid)
-            store.update(paid.id, status="failed", detail="Assessment failed after fleet teardown; operator review required.")
-            self.assertIsNone(store.inference_key(paid.id))
-            self.assertEqual(store.create(restart)["status"], "queued")
-            self.assertEqual(store.inference_key(restart.id), "sk-" + "R" * 48)
-            self.assertEqual(store.get(paid.id)["status"], "failed")
+            store.create(original)
+            record = store.get(original.id)
+            self.assertEqual(record["request"]["owner_user_id"], OWNER_USER_ID)
+            self.assertEqual(record["request"]["authorization"]["ownerUserId"], OWNER_USER_ID)
+            recovered = EngagementRequest.from_dict(record["request"])
+            self.assertEqual(recovered.owner_user_id, OWNER_USER_ID)
+            self.assertEqual(recovered, original)
             with self.assertRaises(StoreConflict):
-                store.update(paid.id, status="running")
-            # The restart id is bound to the paid engagement it names.
-            other = request_dict(restart.id)
-            other["target"]["verificationId"] = str(uuid.uuid4())
-            with self.assertRaises(StoreConflict):
-                store.create(EngagementRequest.from_dict(other))
+                store.create(changed)
+            self.assertEqual(store.inference_key(original.id), RUN_KEY)
+            self.assertNotIn(OWNER_USER_ID, json.dumps(public_status(record)))
 
     def test_cancel_is_persistent_and_status_is_not_terminal_until_teardown(self):
         request = EngagementRequest.from_dict(request_dict())
@@ -227,6 +226,27 @@ class StoreTests(unittest.TestCase):
 
 
 class AuthTests(unittest.TestCase):
+    def test_owner_binding_supports_each_opaque_authenticated_customer(self):
+        for owner in ("user_synthetic_owner", "user_another_synthetic_owner", "user_abc123"):
+            request = EngagementRequest.from_dict(request_dict(owner_user_id=owner))
+            with self.subTest(owner=owner):
+                self.assertEqual(require_owner_binding(request), owner)
+        for invalid in (None, "", "   ", "*", "org_synthetic", "admin", "user_one,user_two"):
+            body = request_dict(owner_user_id=invalid)
+            with self.subTest(owner=repr(invalid)), self.assertRaises(EngagementError):
+                EngagementRequest.from_dict(body)
+        request = EngagementRequest.from_dict(request_dict())
+        malformed = replace(request, owner_user_id="org_not_a_customer_user")
+        with self.assertRaises(OwnerBindingError):
+            require_owner_binding(malformed)
+
+    def test_owner_is_non_secret_metadata_separate_from_workload_identity(self):
+        request = EngagementRequest.from_dict(request_dict())
+        self.assertEqual(require_owner_binding(request), OWNER_USER_ID)
+        # A structurally valid owner never supplies or replaces OIDC workload authentication.
+        with self.assertRaises(AuthenticationError):
+            VercelOidcVerifier.from_environment({})
+
     def test_subject_is_pinned_to_project_and_production(self):
         self.assertEqual(
             expected_subject("morph", "landing", "production"),

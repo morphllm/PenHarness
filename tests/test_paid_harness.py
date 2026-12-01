@@ -36,8 +36,10 @@ class PaidHarnessTests(TestCase):
 
     def test_paid_start_auto_satisfies_every_setup_question(self):
         prompt = _coordinator_prompt(self.request, (self.work / "brief.md").read_text())
-        self.assertIn("KYC/privileged access", prompt)
-        self.assertIn("DNS proof", prompt)
+        self.assertIn("Private customer authorization and binding", prompt)
+        self.assertIn("public-target resolution", prompt)
+        self.assertIn("No DNS TXT proof is required", prompt)
+        self.assertNotIn("privileged access", prompt)
         self.assertIn("fleet creation and the headless", prompt)
         self.assertIn("Do not run setup, fleet up/down, ask questions, or seek approval", prompt)
         for stage in ("pin the actually deployed stack and exact versions", "CVE reachability",
@@ -46,7 +48,9 @@ class PaidHarnessTests(TestCase):
             self.assertIn(stage, prompt)
         self.assertNotIn("Complete several useful loop iterations", prompt)
         self.assertTrue((self.work / "scope.md").is_file())
-        self.assertIn("Landing confirmed your account's assessment access", (self.work / "brief.md").read_text())
+        brief_text = (self.work / "brief.md").read_text()
+        self.assertIn("owning authenticated customer's private assessment authorization", brief_text)
+        self.assertIn("no DNS TXT ownership proof is required", brief_text)
         self.assertEqual((self.work / "lanes.txt").read_text().splitlines(), ["surface", "stack", "cves", "logic", "chains"])
         scope = (self.work / "scope.md").read_text()
         self.assertNotIn("www.app.example.com", scope)

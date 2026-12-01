@@ -78,25 +78,6 @@ def public_addresses(hostname: str, resolver=socket.getaddrinfo) -> set[str]:
     return addresses
 
 
-def verify_ownership(request: EngagementRequest, resolver=None) -> None:
-    """Derive both sides of the DNS challenge from the immutable paid request.
-
-    A restart names the paid engagement's id (verification_id): its record proves control.
-    """
-    name = f"_morph-hack-me.{request.hostname}."
-    expected = f"morph-hack-me={request.verification_id or request.id}".encode("ascii")
-    try:
-        if resolver is None:
-            from dns.resolver import resolve
-            resolver = resolve
-        answers = resolver(name, "TXT", lifetime=5, search=False)
-        if any(b"".join(answer.strings) == expected for answer in answers):
-            return
-    except Exception as exc:
-        raise EngagementError("Could not verify target ownership before launch.") from exc
-    raise EngagementError("The engagement ownership record is missing or has changed.")
-
-
 def validate_request_scope(request: EngagementRequest) -> EngagementRequest:
     canonical = canonical_hostname(request.hostname)
     if canonical != request.hostname:

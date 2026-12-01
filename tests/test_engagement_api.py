@@ -13,7 +13,7 @@ from engagement.api import EngagementProcesses, make_handler
 from engagement.models import ACTIVE_STATUSES, EngagementRequest
 from engagement.store import EngagementStore
 from engagement.worker import EngagementWorker
-from tests.test_engagement_foundation import request_dict
+from tests.test_engagement_foundation import RUN_KEY, request_dict
 
 
 class AllowVerifier:
@@ -65,6 +65,47 @@ class DisabledControlPlaneTest(unittest.TestCase):
                 thread.join(timeout=5)
                 for process in list(manager.processes.values()):
                     process.wait(timeout=5)
+
+
+class OwnerBindingOverHttpTest(unittest.TestCase):
+    def test_missing_or_malformed_owner_has_no_state_key_or_process_side_effects(self):
+        for owner in (None, "org_not_a_customer_user"):
+            with self.subTest(owner=owner), tempfile.TemporaryDirectory() as root:
+                with patch.dict(os.environ, {}, clear=True):
+                    store = EngagementStore(root)
+                    manager = EngagementProcesses(store)
+                    server = ThreadingHTTPServer(
+                        ("127.0.0.1", 0), make_handler(store, manager, AllowVerifier())
+                    )
+                    thread = threading.Thread(target=server.serve_forever, daemon=True)
+                    thread.start()
+                    try:
+                        body = request_dict(inference_key=RUN_KEY, owner_user_id=owner)
+                        if owner is None:
+                            body["authorization"].pop("ownerUserId")
+                        with patch.object(manager, "_spawn") as spawn:
+                            connection = http.client.HTTPConnection(
+                                "127.0.0.1", server.server_port, timeout=5
+                            )
+                            connection.request(
+                                "POST", "/v1/engagements", body=json.dumps(body),
+                                headers={
+                                    "Authorization": "Bearer synthetic-identity",
+                                    "Content-Type": "application/json",
+                                },
+                            )
+                            response = connection.getresponse()
+                            payload = json.loads(response.read())
+                            connection.close()
+                        self.assertEqual(response.status, 400)
+                        self.assertNotIn(RUN_KEY, json.dumps(payload))
+                        spawn.assert_not_called()
+                        self.assertFalse(store._dir(body["id"]).exists())
+                        self.assertEqual(list(Path(root).iterdir()), [])
+                    finally:
+                        server.shutdown()
+                        server.server_close()
+                        thread.join(timeout=5)
 
 
 class CancelOverHttpTest(unittest.TestCase):
