@@ -17,7 +17,8 @@ import subprocess
 import sys
 
 import fleet
-from .broker import COORDINATOR_MODEL_ID, INFERENCE_STOP_FILE, WORKER_MODEL_ID
+from .broker import INFERENCE_STOP_FILE
+from .budget import COORDINATOR_MODEL_ID, WORKER_MODEL_ID
 from .models import EngagementError
 from .store import EngagementStore
 

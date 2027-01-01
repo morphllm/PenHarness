@@ -11,3 +11,9 @@ hunts/*
 
 # Runtime paid-engagement state and evidence.
 .engagements/
+
+# Generated benchmark run artifacts (regenerable).
+benchmarks/kimi-k31-abliterated/xbow/tasks/
+benchmarks/kimi-k31-abliterated/xbow/tasks-dsv41/
+benchmarks/kimi-k31-abliterated/tweet-charts/*.html
+benchmarks/kimi-k31-abliterated/tweet-charts/*.png

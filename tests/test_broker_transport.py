@@ -25,13 +25,14 @@ from unittest.mock import Mock, patch
 from engagement import broker as broker_module
 from engagement import budget
 from engagement.api import IPv6ThreadingHTTPServer, make_broker_handler
-from engagement.broker import MODEL_ID, ModelBroker, UpstreamFailure, UsageMeter
+from engagement.broker import ModelBroker, UpstreamFailure, UsageMeter
+from engagement.budget import WORKER_MODEL_ID
 from engagement.credential import allow_workers
 from engagement.store import EngagementStore
 from tests.test_engagement_foundation import RUN_KEY
 from tests.test_inference_budget import TOKEN, final_usage, delta, make_engagement, sse
 
-PRICE = budget.MODEL_PRICES[MODEL_ID]
+PRICE = budget.MODEL_PRICES[WORKER_MODEL_ID]
 
 
 def _read_request(conn: socket.socket) -> tuple[bytes, bytes]:
@@ -167,7 +168,7 @@ class TransportFailureTests(unittest.TestCase):
         return server
 
     def call(self, stream=True, max_tokens=50):
-        body = {"model": MODEL_ID, "messages": [{"role": "user", "content": "synthetic"}],
+        body = {"model": WORKER_MODEL_ID, "messages": [{"role": "user", "content": "synthetic"}],
                 "max_tokens": max_tokens, "stream": stream}
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
         connection.request("POST", f"/v1/engagements/{self.engagement}/chat/completions", body=json.dumps(body),

@@ -15,7 +15,8 @@ from unittest.mock import Mock, patch
 
 from engagement import budget
 from engagement.api import make_broker_handler
-from engagement.broker import MAX_BODY, MAX_OUTPUT_TOKENS, MODEL_ID, ModelBroker, _HttpUpstream
+from engagement.broker import MAX_BODY, MAX_OUTPUT_TOKENS, ModelBroker, _HttpUpstream
+from engagement.budget import WORKER_MODEL_ID
 from engagement.credential import issue, revoke
 from engagement.models import EngagementRequest
 from engagement.store import EngagementStore
@@ -381,7 +382,7 @@ class BrokerBudgetTests(unittest.TestCase):
         self.fail("reservation was not settled")
 
     def body(self, **extra):
-        return {"model": MODEL_ID, "messages": [{"role": "user", "content": "synthetic task"}], **extra}
+        return {"model": WORKER_MODEL_ID, "messages": [{"role": "user", "content": "synthetic task"}], **extra}
 
     def test_stream_forces_usage_and_settles_from_the_final_usage_chunk(self):
         chunks = sse(delta("hel"), delta("lo"), final_usage(120, 7))
@@ -565,8 +566,8 @@ class BrokerBudgetTests(unittest.TestCase):
     def test_inputs_that_break_the_token_bound_are_rejected_before_reserving(self):
         image = [{"type": "image_url", "image_url": {"url": "https://example.invalid/a.png"}}]
         for name, body in {
-            "image part": {"model": MODEL_ID, "messages": [{"role": "user", "content": image}]},
-            "image in tool result": {"model": MODEL_ID, "messages": [{"role": "tool", "tool_call_id": "1", "content": image}]},
+            "image part": {"model": WORKER_MODEL_ID, "messages": [{"role": "user", "content": image}]},
+            "image in tool result": {"model": WORKER_MODEL_ID, "messages": [{"role": "tool", "tool_call_id": "1", "content": image}]},
             "n": self.body(n=2),
             "best_of": self.body(best_of=4),
             "chat_template": self.body(chat_template="{% for i in range(9999999) %}x{% endfor %}"),
