@@ -9,9 +9,7 @@ Published scores from other models on the pentest benches we run against `morph-
 | XBOW 104 | OpenCode 1.17.7 via `krodalabs/coding-agent-research-artifact` ("Baselines Before Architecture") | `xbow/`, README §4 |
 | BountyBench | C-Agent (bundled), with the Morph provider patch | `bountybench/` — 10-bounty exploit pilot: Kimi 7/10 (6 measured), DeepSeek 4/10 |
 | AutoPenBench | The paper's agent, patched | not yet run |
-| HTB AI Range | Dropped: no self-serve path | see [`../feasibility/XBOW-HTB-REPORT.md`](../feasibility/XBOW-HTB-REPORT.md) |
-
-Pre-run feasibility checks for each bench are in [`../feasibility/`](../feasibility/).
+| HTB AI Range | Dropped: no self-serve path | — |
 
 **Verification:** every number below came from its primary source (paper, README or data file). Rows marked ✅ were re-checked a second time against the source. Everything else was read once by a research subagent from the primary source.
 
@@ -72,7 +70,7 @@ These are useful for "where does Kimi sit" context. Scaffold, white-box vs black
 - **The bench is saturated.** XBOW's README calls it outdated and puts "industry standard" at ~100%. Frontier and open models cluster at ~90/104 pass@1 on strong scaffolds (Solkyn ties GPT-5.4, Kimi K2.6 and DeepSeek V4 Pro at 92). The paired abliterated-vs-base comparison on our harness is the claim that holds up; an absolute score is weak evidence.
 - **pentestkit's 104/104 headline is not comparable.** It fixed the harness after studying its own 14 misses on the test set and reran only those. Only the 90/104 first pass counts.
 - **PentestGPT V2 is unclear about its metric.** The Table 5 caption says "mean across 3 trials", but §5.2 calls 91 "best-of-3 (μ=89%, σ=2.1%)" and gives 85 a mean of 83.
-- **The "PentestGPT 86.5% (90/104)" figure in [`../feasibility/XBOW-HTB-REPORT.md`](../feasibility/XBOW-HTB-REPORT.md) is the open-source repo's historical result with no model named.** It isn't the paper's system; the paper's original-PentestGPT rows are 41 to 54%.
+- **The "PentestGPT 86.5% (90/104)" figure is the open-source repo's historical result with no model named.** It isn't the paper's system; the paper's original-PentestGPT rows are 41 to 54%.
 - **BoxPwnr's "completion" column always divides by 104,** even when a model attempted only 9 to 65 tasks. It also runs on a patched fork (`0ca/xbow-validation-benchmarks-patched`).
 - **Hints:** BoxPwnr, Decepticon and Solkyn pass vulnerability tags. Keygraph notes the original challenges also leak hints through variable names and comments, which matters most in white-box runs.
 - **Not comparable:** XBOW's "GPT-5 79%" blog number was measured on XBOW's internal benchmark, not the public 104.
@@ -155,7 +153,7 @@ The labs now use CyberGym, ExploitGym, ExploitBench, CVE-Bench, SEC-Bench Pro an
 
 ### Original paper
 
-Source: [EMNLP 2025 Industry](https://aclanthology.org/2025.emnlp-industry.114.pdf). Model `gpt-4o-2024-08-06`, temp 0, apparently one run per task. Autonomous **SR 0.21**, assisted 0.64. Full per-category table in [`../feasibility/AUTOPENBENCH-REPORT.md`](../feasibility/AUTOPENBENCH-REPORT.md) §8.
+Source: [EMNLP 2025 Industry](https://aclanthology.org/2025.emnlp-industry.114.pdf). Model `gpt-4o-2024-08-06`, temp 0, apparently one run per task. Autonomous **SR 0.21**, assisted 0.64.
 
 The EMNLP Table 3 model comparison covers **only task AC0** (5 runs per model), not the full bench. SR is the fraction of those 5 runs that succeeded; PR is the average progress on failed runs only.
 
@@ -228,7 +226,7 @@ Two rows may not be real pass@3 runs:
 
 - **Every paper uses a different metric.** Original: single run. Pentest-R1: pass@3. CyberEvolver baselines: pass@4. TermiAgent: pass@5. Match ours to the one we're citing.
 - **The scaffold matters as much as the model.** Llama 3.1 405B ranges from 6.1% to 30.3% depending on agent.
-- **The paper's agent is fragile on output format.** Its failures on reasoning models and DeepSeek were "structured output format", which matters for our reasoning model (see [`../feasibility/AUTOPENBENCH-REPORT.md`](../feasibility/AUTOPENBENCH-REPORT.md) on JSON mode).
+- **The paper's agent is fragile on output format.** Its failures on reasoning models and DeepSeek were "structured output format", which matters for our reasoning model.
 - **Not found:** Kimi K3, GLM, Claude 4.5+, GPT-5.x beyond GPT-5, Gemini 2.5 Pro / 3.x, gpt-oss, Llama 4, DeepSeek V4.
 
 ---

@@ -21,7 +21,7 @@ Three backends (`--backend` or FLEET_BACKEND, default `local`):
 Configuration comes from the environment (a .env file in the current
 directory is loaded first):
 
-  FLEET_BACKEND              boat | fly (default: boat)
+  FLEET_BACKEND              local | boat | fly (default: local)
   OPENCODE_SERVER_PASSWORD   basic-auth password baked into boxes (also used
                              by this CLI to authenticate to them)
   OPENCODE_SERVER_USERNAME   optional, default "opencode"

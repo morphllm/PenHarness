@@ -42,15 +42,10 @@ fi
 # Worker machines (one-shot sessions) never get the marker file.
 if [ "${HUNT_LOOP:-0}" = "1" ]; then
     if [ "${HACK_ME_LOCAL_SUBAGENTS:-0}" = "1" ]; then
-        cat > .hunt-loop <<'EOF'
-loop: Continue this authorized paid hunt as the master coordinator in THIS OpenCode instance. Use NATIVE SUBAGENTS, not remote fleet workers or a control bridge. Inspect findings.d/index.jsonl and dead-ends.md first. Every iteration:
-1. Enumerate real HTTP/API routes, methods, content types, resource identities and authentication boundaries, and pin deployed stack versions from live evidence.
-2. For EACH distinct hypothesis family or chain idea, spawn an independent native `kimi-lane` subagent (model morph/morph-kimik3): exact-version CVE reachability, first-party logical authorization/business bugs, and chain composition over every lane's confirmed primitives. Categories are not lanes: multiple hypotheses require multiple lanes. Each lane spawns its own native `deepseek-worker` subagents (model morph-abliterated/morph-dsv41flash-abliterated) in parallel for concrete probes. Do not use generic agents with an inherited model. Validate or falsify API behavior rather than inferring server behavior from client code alone.
-3. Serialize every new primitive, finding and falsification to findings.d markdown plus index.jsonl with request/response proof and a harmless control. Feed each confirmed primitive into more recon, logical probes and chain composition. Run independent lanes and child workers in parallel.
-Never run setup, ask an operator question, use fleet.py, call Fly APIs or use another provider. The coordinator alone merges the final ledger.
-Before completion, create a native chains lane if one does not exist, have it review every lane's ledger, and gather its verified candidate chains or its explicit falsification of each candidate. Independently verify every high/critical claim and distinguish offline mechanics from live server impact. A chain can use only confirmed primitives; raw hopes are not chains.
-Do not call the hunt saturated merely because time elapsed, money was spent, one finding looks important, or several loop iterations finished. Only write {"reason":"saturated"} to .hunt-complete.json when every feasible next hypothesis is falsified or blocked with a recorded reason and the chains/review step is finished. Then assemble the final ledger, touch .hunt-loop-pause and stop. On budget, authorization, deadline, or cancellation refusal, stop immediately without retrying.
-EOF
+        {
+            printf '%s\n' 'loop: Continue this authorized paid hunt as the master coordinator in THIS OpenCode instance. Use NATIVE SUBAGENTS, not remote fleet workers or a control bridge. Every iteration:'
+            cat /opt/harness/fly/coordinator-doctrine.md
+        } > .hunt-loop
     elif [ -n "${HACK_ME_CONTROL_URL:-}" ]; then
         cat > .hunt-loop <<'EOF'
 loop: Continue this authorized paid hunt as the master coordinator. Inspect findings.d/index.jsonl and dead-ends.md before choosing work. Every iteration has these stages:

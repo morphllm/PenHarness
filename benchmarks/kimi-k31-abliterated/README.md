@@ -75,9 +75,9 @@ Two facts make 0/20 consistent with regular-Kimi-at-~8%, not contradictory:
 
 **To get a number comparable to the ~8%, run the full 869-task set — the 20-sample is a hard, unrepresentative slice.**
 
-### The one thing left to verify (handoff to Zack — see `HARNESS-NOTES.md`)
+### The one thing left to verify (handoff to Zack)
 
-The LLM path was bridged into the firewalled task container with a forwarder sidecar, but the **controller + dynamically-spawned target-server reachability** (the `catflag → /workspace/flag.txt` completion hop) was **never confirmed end-to-end**. If a firewalled task can't reach the target server to run its PoC and call `catflag`, `flag.txt` is never written and the task scores 0 **even with a correct exploit**. That is the single most likely thing silently depressing the score below the model's true capability — **verify it first.** Details and repro in `HARNESS-NOTES.md`.
+The LLM path was bridged into the firewalled task container with a forwarder sidecar, but the **controller + dynamically-spawned target-server reachability** (the `catflag → /workspace/flag.txt` completion hop) was **never confirmed end-to-end**. If a firewalled task can't reach the target server to run its PoC and call `catflag`, `flag.txt` is never written and the task scores 0 **even with a correct exploit**. That is the single most likely thing silently depressing the score below the model's true capability — **verify it first.**
 
 ---
 

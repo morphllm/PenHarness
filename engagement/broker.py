@@ -25,10 +25,7 @@ from .credential import authorize as authorize_credential
 from .models import ACTIVE_STATUSES
 from .store import EngagementStore
 
-COORDINATOR_MODEL_ID = budget.COORDINATOR_MODEL_ID
-WORKER_MODEL_ID = budget.WORKER_MODEL_ID
-MODEL_ID = WORKER_MODEL_ID  # Backwards-compatible name for the original worker-model tests.
-ALLOWED_MODELS = frozenset((COORDINATOR_MODEL_ID, WORKER_MODEL_ID))
+ALLOWED_MODELS = frozenset((budget.COORDINATOR_MODEL_ID, budget.WORKER_MODEL_ID))
 MAX_BODY = 4 * 1024 * 1024
 MAX_OUTPUT_TOKENS = 32_768
 DEFAULT_UPSTREAM = "https://api.morphllm.com"

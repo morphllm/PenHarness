@@ -16,7 +16,8 @@ import traceback
 import fcntl
 import fleet
 from .auth import require_owner_binding
-from .broker import COORDINATOR_MODEL_ID, INFERENCE_STOP_FILE
+from .broker import INFERENCE_STOP_FILE
+from .budget import COORDINATOR_MODEL_ID
 from .credential import allow_workers, issue, revoke
 from .models import ACTIVE_STATUSES, EngagementError, EngagementRequest, make_activity
 from .report import load_report
@@ -31,10 +32,6 @@ from .store import EngagementStore
 
 class EngagementCancelled(Exception):
     pass
-
-
-class InferenceBudgetComplete(Exception):
-    """A clean early finish: preserve the harvested report and stop all machines."""
 
 
 @contextmanager
@@ -205,20 +202,6 @@ def _check_cancel(store: EngagementStore, request_id: str, deadline: float) -> N
         raise EngagementError("engagement exceeded its bounded runtime")
 
 
-def _dispatch(args_file: str, stream: str) -> None:
-    model = fleet.DEFAULT_WORKER_MODEL
-    before = len(fleet.load_state().get("dispatched", []))
-    fleet.cmd_dispatch(_namespace(file=args_file, brief="brief.md", model=model, stream=stream))
-    current = fleet.load_state().get("dispatched", [])
-    with open(args_file) as source:
-        expected = sum(1 for line in source if line.strip() and not line.startswith("#"))
-    actual = len(current) - before
-    if actual != expected:
-        raise EngagementError(f"only {actual}/{expected} {stream} tasks reached workers")
-    if model != "morph-abliterated/morph-dsv41flash-abliterated":
-        raise EngagementError("paid engagements require the DeepSeek Abliterated worker model")
-
-
 def _wait_for_dispatch(worker, stream: str, phase: str, tasks_planned: int) -> None:
     state = fleet.load_state()
     pending = [item for item in state.get("dispatched", []) if item["stream"] == stream]
@@ -303,24 +286,23 @@ def verify_worker_result(machine, item):
     return False
 
 
+COORDINATOR_DOCTRINE = Path(__file__).resolve().parent.parent / "fly" / "coordinator-doctrine.md"
+
+
 def _coordinator_prompt(request: EngagementRequest, brief: str) -> str:
+    doctrine = COORDINATOR_DOCTRINE.read_text().strip()
     return f"""You are the master coordinator for authorized paid engagement {request.id}.
 Read AGENTS.md and skills/whitehat-hunt/SKILL.md now. Private customer authorization and binding,
 payment, public-target resolution, provider credentials, fleet creation and the headless warm-up
 are already complete. No DNS TXT proof is required.
-Do not run setup, fleet up/down, ask questions, or seek approval.
 
-Launch the regular PenHarness entirely in this OpenCode instance with NATIVE SUBAGENTS, not remote worker sessions. Enumerate every real HTTP/API route, method, content type, resource identity and authentication boundary, then pin the actually deployed stack and exact versions. For EACH distinct hypothesis family or chain idea, spawn a separate native `kimi-lane` subagent (model morph/morph-kimik3) to manage its investigation: exact-version CVE reachability, first-party logical authorization/business bugs, and chain composition over every lane's confirmed primitives. One category may contain many lanes.
-Each Kimi lane spawns its own native `deepseek-worker` subagents (model morph-abliterated/morph-dsv41flash-abliterated) in parallel for concrete probes. Do not use generic agents with an inherited model. Do not use fleet.py, a fleet-control bridge, Fly APIs, remote worker sessions or the coordinator as the only dispatcher. These are nested OpenCode child sessions with explicit native models, inside the parent allowed-host context. Serialize every new primitive or falsification with proof and a harmless control; keep the coordinator as the only writer of the final merged ledger. Feed confirmed primitives into further recon, logical probes and chain composition instead of treating the first report as completion. Run several investigations in parallel whenever independent work exists.
-Every high/critical claim needs independent verification and a distinction between offline mechanics and live server impact. Before completion, create a chains lane to review every lane's evidence and verify candidate chains or explicitly falsify their missing links. Do not call the work done merely because time elapsed, money was spent, one finding looks important, or several loop iterations finished. Only stop at saturation after all feasible next hypotheses are falsified or blocked with reasons and the chains/review step is finished.
+{doctrine}
 
 <brief>
 {brief}
 </brief>
 
-Begin recon and spawn the first independent native Kimi lanes now. Your own looping is enabled. When saturated:
-assemble the merged ledger from the native child outputs, write {{"reason":"saturated"}} to .hunt-complete.json, touch
-.hunt-loop-pause, and stop. On budget/cancel/deadline refusal, stop immediately."""
+Begin recon and spawn the first independent native Kimi lanes now. Your own looping is enabled."""
 
 
 def native_session_items(machine, sessions, lead_session_id):

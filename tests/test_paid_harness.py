@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from engagement.broker import COORDINATOR_MODEL_ID, INFERENCE_STOP_FILE, WORKER_MODEL_ID
+from engagement.broker import INFERENCE_STOP_FILE
+from engagement.budget import COORDINATOR_MODEL_ID, WORKER_MODEL_ID
 from engagement.control import EngagementControl
 from engagement.models import EngagementRequest
 from engagement.store import EngagementStore
@@ -72,8 +73,11 @@ class PaidHarnessTests(TestCase):
                 self.assertEqual(agents["deepseek-worker"]["model"],
                                  "morph-abliterated/morph-dsv41flash-abliterated")
                 self.assertEqual(agents["deepseek-worker"]["permission"]["task"], "deny")
+        entrypoint = Path("fly/entrypoint.sh").read_text()
+        doctrine = Path("fly/coordinator-doctrine.md").read_text()
+        self.assertIn("fly/coordinator-doctrine.md", entrypoint)
         for agent_name in ("kimi-lane", "deepseek-worker"):
-            self.assertIn(agent_name, (Path("fly/entrypoint.sh").read_text()))
+            self.assertIn(agent_name, doctrine)
             self.assertIn(agent_name, prompt)
         self.assertIn("Do not use generic agents with an inherited model", prompt)
 

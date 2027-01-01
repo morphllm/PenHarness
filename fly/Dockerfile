@@ -27,6 +27,7 @@ COPY engagement /opt/harness/engagement
 COPY skills /opt/harness/skills
 COPY .opencode /opt/harness/.opencode
 COPY fly/opencode.json /opt/harness/fly/opencode.json
+COPY fly/coordinator-doctrine.md /opt/harness/fly/coordinator-doctrine.md
 # Bake everything opencode would otherwise fetch at boot: the plugin SDK it installs into each
 # config directory (~/.config/opencode and the project's .opencode) and the models.dev catalogue.
 # With OPENCODE_DISABLE_MODELS_FETCH and OPENCODE_MODELS_PATH below, a worker boot makes no

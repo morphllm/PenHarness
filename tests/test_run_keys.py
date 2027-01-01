@@ -13,7 +13,8 @@ from unittest.mock import patch
 
 from engagement import broker as broker_module
 from engagement.api import EngagementProcesses, make_broker_handler, make_handler
-from engagement.broker import MODEL_ID, ModelBroker
+from engagement.broker import ModelBroker
+from engagement.budget import WORKER_MODEL_ID
 from engagement.credential import issue
 from engagement.models import EngagementError, EngagementRequest, public_status
 from engagement.store import INFERENCE_KEY_FILE, EngagementStore, StoreConflict
@@ -199,7 +200,7 @@ class BrokerKeyTests(unittest.TestCase):
         try:
             connection.request(
                 "POST", f"/v1/engagements/{self.request.id}/chat/completions",
-                body=json.dumps({"model": MODEL_ID, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 8}),
+                body=json.dumps({"model": WORKER_MODEL_ID, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 8}),
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {TOKEN}"},
             )
             response = connection.getresponse()

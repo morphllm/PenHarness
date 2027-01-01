@@ -7,7 +7,8 @@ from pathlib import Path
 import unittest
 
 from engagement.api import EngagementProcesses, make_broker_handler, make_handler
-from engagement.broker import COORDINATOR_MODEL_ID, MODEL_ID, ModelBroker
+from engagement.broker import ModelBroker
+from engagement.budget import COORDINATOR_MODEL_ID, WORKER_MODEL_ID
 from engagement.credential import BROKER_WORKER_PLACEHOLDER, authorize, issue, revoke
 from engagement.models import EngagementRequest
 from engagement.store import EngagementStore
@@ -56,12 +57,12 @@ class ModelBrokerTests(unittest.TestCase):
         return response.status, response.read()
 
     def test_broker_allows_only_ablated_within_engagement_limits(self):
-        body = {"model": MODEL_ID, "messages": [{"role": "user", "content": "synthetic task"}]}
+        body = {"model": WORKER_MODEL_ID, "messages": [{"role": "user", "content": "synthetic task"}]}
         status, response = self.call(body)
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(response), {"status": "ok"})
         self.assertEqual(self.bodies[0]["max_tokens"], 32768)
-        self.assertEqual(self.bodies[0]["model"], MODEL_ID)
+        self.assertEqual(self.bodies[0]["model"], WORKER_MODEL_ID)
         # There is no request-count cap: the next call goes through. Only dollars stop a run.
         status, _ = self.call(body)
         self.assertEqual(status, 200)
@@ -72,20 +73,20 @@ class ModelBrokerTests(unittest.TestCase):
         self.assertEqual(len(self.bodies), 2)
 
     def test_broker_allows_both_models_on_one_ledger(self):
-        for model in (COORDINATOR_MODEL_ID, MODEL_ID):
+        for model in (COORDINATOR_MODEL_ID, WORKER_MODEL_ID):
             body = {"model": model, "messages": [{"role": "user", "content": "synthetic task"}]}
             status, _ = self.call(body)
             self.assertEqual(status, 200)
-        self.assertEqual([body["model"] for body in self.bodies], [COORDINATOR_MODEL_ID, MODEL_ID])
+        self.assertEqual([body["model"] for body in self.bodies], [COORDINATOR_MODEL_ID, WORKER_MODEL_ID])
         ledger = self.broker.ledger.snapshot(self.request.id)
         self.assertEqual(ledger["requestCount"], 2)
         self.assertEqual(
             {entry["model"] for entry in ledger["reservations"].values()},
-            {COORDINATOR_MODEL_ID, MODEL_ID},
+            {COORDINATOR_MODEL_ID, WORKER_MODEL_ID},
         )
 
     def test_broker_rejects_other_models_foreign_tokens_and_large_outputs(self):
-        body = {"model": MODEL_ID, "messages": []}
+        body = {"model": WORKER_MODEL_ID, "messages": []}
         status, _ = self.call({**body, "model": "invented-model"})
         self.assertEqual(status, 400)
         status, _ = self.call(body, authorization="Bearer wrong")
@@ -96,12 +97,12 @@ class ModelBrokerTests(unittest.TestCase):
 
     def test_run_deadline_denies_even_with_a_valid_credential(self):
         self.store.update(self.request.id, deadlineAtUnix=time.time() - 1)
-        status, _ = self.call({"model": MODEL_ID, "messages": []})
+        status, _ = self.call({"model": WORKER_MODEL_ID, "messages": []})
         self.assertEqual(status, 401)
         self.assertEqual(self.bodies, [])
 
     def test_cancellation_and_terminal_status_block_new_upstream_calls(self):
-        body = {"model": MODEL_ID, "messages": []}
+        body = {"model": WORKER_MODEL_ID, "messages": []}
         self.store.request_cancel(self.request.id)
         self.assertEqual(self.call(body)[0], 401)
         for status in ("completed", "failed", "cancelled"):
@@ -119,7 +120,7 @@ class ModelBrokerTests(unittest.TestCase):
                     for path in Path(self.temp.name).rglob("*")}
         before = snapshot()
         status, _ = self.call(
-            {"model": MODEL_ID, "messages": []},
+            {"model": WORKER_MODEL_ID, "messages": []},
             request_id=request_dict()["id"],
         )
         self.assertEqual(status, 401)
@@ -135,7 +136,7 @@ class ModelBrokerTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            status, _ = self.call({"model": MODEL_ID, "messages": []}, port=server.server_port)
+            status, _ = self.call({"model": WORKER_MODEL_ID, "messages": []}, port=server.server_port)
             self.assertEqual(status, 404)
             self.assertEqual(self.bodies, [])
         finally:
